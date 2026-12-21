@@ -33,6 +33,7 @@ import {
   isTokenStale,
 } from './middleware/security';
 import { initFromDb as initWhatsAppFromDb } from './services/whatsapp';
+import { startBitwiSync, stopBitwiSync } from './services/bitwi/worker';
 import { startScheduledOrderSweep, stopScheduledOrderSweep } from './services/scheduled-orders';
 import { startDailySummaryScheduler, stopDailySummaryScheduler } from './services/ai/daily-summary';
 import { postHogApiFailureMiddleware, apiSlowRequestMiddleware } from './services/posthog';
@@ -487,6 +488,7 @@ export function startServer(): Promise<void> {
 
         startScheduledOrderSweep();
         startDailySummaryScheduler();
+        startBitwiSync();
 
         unsubscribeAiMcpDbReplaced?.();
         unsubscribeAiMcpDbReplaced = onDatabaseReplaced(() => {
@@ -537,6 +539,7 @@ export function stopServer(): Promise<void> {
   stopping = true;
   stopScheduledOrderSweep();
   stopDailySummaryScheduler();
+  stopBitwiSync();
   unsubscribeAiMcpDbReplaced?.();
   unsubscribeAiMcpDbReplaced = null;
   const rejectStart = startReject;
