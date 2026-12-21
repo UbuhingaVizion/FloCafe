@@ -89,6 +89,7 @@ import {
 } from '../services/payment-method-breakdown';
 import { cloudSync } from '../services/cloud-sync';
 import { recordAudit } from '../services/audit-log';
+import { emitDomainEvent } from '../services/domain-events';
 import { fromMinorUnits } from '../services/audit-amount';
 
 export { paymentMethodBreakdown, type PaymentMethodBreakdownOptions };
@@ -1638,6 +1639,11 @@ router.post('/', requirePermission('cash.day-close'), (req: Request, res: Respon
         },
         eventData: { business_date: businessDate, z_number: zNumber },
       });
+      emitDomainEvent(
+        'cash.day_closed',
+        { closure_id: id, z_number: zNumber, business_date: businessDate },
+        { db },
+      );
       transactionBodyCompleted = true;
       return {
         id,

@@ -69,6 +69,7 @@ import { removalRoutes } from './removal';
 import { demoModeGuard } from '../demo/guard';
 import { demoRoutes } from './demo';
 import { integrationApiRoutes } from './integration-api';
+import { bitwiRoutes } from './bitwi';
 import { channelOrderRoutes } from './channel-orders';
 import { partnerRoutes } from './partners';
 import { partnerReportRoutes } from './partner-report';
@@ -182,6 +183,7 @@ export function registerRoutes(app: Express): void {
   app.use('/api/removal', removalRoutes);
   app.use('/api/demo', demoRoutes);
   app.use('/api/integrations/v1', integrationApiRoutes);
+  app.use('/api/bitwi', bitwiRoutes);
   app.use('/api/integrations', integrationRoutes);
   app.use('/api/channel-orders', channelOrderRoutes);
   app.use('/api/partners', partnerRoutes);
