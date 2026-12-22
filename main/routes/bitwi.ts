@@ -1,20 +1,15 @@
 import { Router, type Request, type Response } from 'express';
-import { getDatabase, getSettingValue } from '../db';
+import { getSettingValue } from '../db';
 import { requirePermission } from '../services/authorization';
 import { bitwiTokenConfigured, readBitwiConfig, saveBitwiConfig } from '../services/bitwi/config';
-import { getAuthHaltedReason, getWatermark } from '../services/bitwi/state';
+import { getAuthHaltedReason, getRecentSyncLogs, getWatermark } from '../services/bitwi/state';
 import { syncNow } from '../services/bitwi/worker';
 
 const router = Router();
 
 function statusPayload() {
   const config = readBitwiConfig();
-  const db = getDatabase();
-  const logs = db
-    .prepare(
-      'SELECT id, created_at, stream, status, message FROM bitwi_sync_log ORDER BY id DESC LIMIT 20',
-    )
-    .all();
+  const logs = getRecentSyncLogs(20);
   const authHaltedReason = getAuthHaltedReason();
   return {
     enabled: config.enabled,

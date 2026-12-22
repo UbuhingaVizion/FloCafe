@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { getDatabase, getSettingValue, now, upsertSettings } from '../../db';
+import { getSettingValue, now, upsertSettings } from '../../db';
 import { BITWI_SETTING_KEYS } from './config';
+import { getBitwiDatabase } from './db';
 
 export type BitwiStream = 'z' | 'stock_supply' | 'stock_inventory';
 export type BitwiBatchStream = 'z' | 'stock';
@@ -46,14 +47,14 @@ export function clearQuarantineBackoff(stream?: BitwiBatchStream): void {
 }
 
 export function getWatermark(stream: BitwiStream): string {
-  const row = getDatabase()
+  const row = getBitwiDatabase()
     .prepare('SELECT watermark FROM bitwi_sync_state WHERE stream = ?')
     .get(stream) as { watermark?: string | null } | undefined;
   return row?.watermark ?? '0';
 }
 
 export function setWatermark(stream: BitwiStream, watermark: string): void {
-  getDatabase()
+  getBitwiDatabase()
     .prepare(
       `INSERT INTO bitwi_sync_state (stream, watermark, updated_at, last_success_at, last_error)
        VALUES (?, ?, ?, ?, '')
@@ -67,7 +68,7 @@ export function setWatermark(stream: BitwiStream, watermark: string): void {
 }
 
 export function setStreamError(stream: BitwiStream, message: string): void {
-  getDatabase()
+  getBitwiDatabase()
     .prepare(
       `INSERT INTO bitwi_sync_state (stream, watermark, updated_at, last_success_at, last_error)
        VALUES (?, '0', ?, NULL, ?)
@@ -105,8 +106,24 @@ export function clearAuthHalted(): void {
   upsertSettings({ [BITWI_SETTING_KEYS.authHalted]: '' });
 }
 
+export interface BitwiSyncLogEntry {
+  id: number;
+  created_at: string;
+  stream: string;
+  status: string;
+  message: string | null;
+}
+
+export function getRecentSyncLogs(limit = 20): BitwiSyncLogEntry[] {
+  return getBitwiDatabase()
+    .prepare(
+      'SELECT id, created_at, stream, status, message FROM bitwi_sync_log ORDER BY id DESC LIMIT ?',
+    )
+    .all(limit) as BitwiSyncLogEntry[];
+}
+
 export function logSync(stream: string, status: string, message = '', payload?: unknown): void {
-  getDatabase()
+  getBitwiDatabase()
     .prepare(
       `INSERT INTO bitwi_sync_log (created_at, stream, status, message, payload_json)
        VALUES (?, ?, ?, ?, ?)`,
@@ -115,7 +132,7 @@ export function logSync(stream: string, status: string, message = '', payload?: 
 }
 
 export function getOrCreateSyncUuid(kind: string, localId: string | number): string {
-  const db = getDatabase();
+  const db = getBitwiDatabase();
   const key = String(localId);
   const existing = db
     .prepare('SELECT uuid FROM bitwi_sync_uuids WHERE kind = ? AND local_id = ?')

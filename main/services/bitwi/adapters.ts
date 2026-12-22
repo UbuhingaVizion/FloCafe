@@ -3,7 +3,7 @@ import { getCurrencyMinorUnitFactor } from '../../countries';
 import { getDatabase } from '../../db';
 import { tenantTimezone } from '../cash-drawer-movements';
 import { getTenantCurrency } from '../refund';
-import { getOrCreateSyncUuid } from './state';
+import { getOrCreateSyncUuid, getWatermark } from './state';
 
 type Row = Record<string, unknown>;
 
@@ -134,10 +134,7 @@ export function buildZBatch(
   const currencyCode = getTenantCurrency(db) || 'BIF';
   const minorFactor = getCurrencyMinorUnitFactor(currencyCode);
   const storeTimezone = tenantTimezone() || 'Africa/Bujumbura';
-  const zState = db.prepare('SELECT watermark FROM bitwi_sync_state WHERE stream = ?').get('z') as
-    | { watermark?: string | null }
-    | undefined;
-  const lastId = Number(zState?.watermark ?? 0);
+  const lastId = Number(getWatermark('z') || 0);
   const cutoff = (startFromDate || '').trim();
   const pending = (
     cutoff
@@ -262,20 +259,8 @@ export function buildStockBatch(
   startFromDate: string | null = null,
 ) {
   const db = getDatabase();
-  const supplyMark = Number(
-    (
-      db.prepare('SELECT watermark FROM bitwi_sync_state WHERE stream = ?').get('stock_supply') as
-        | Row
-        | undefined
-    )?.watermark ?? 0,
-  );
-  const inventoryMark = Number(
-    (
-      db
-        .prepare('SELECT watermark FROM bitwi_sync_state WHERE stream = ?')
-        .get('stock_inventory') as Row | undefined
-    )?.watermark ?? 0,
-  );
+  const supplyMark = Number(getWatermark('stock_supply') || 0);
+  const inventoryMark = Number(getWatermark('stock_inventory') || 0);
   const cutoff = (startFromDate || '').trim();
   const supplyRows = (
     cutoff

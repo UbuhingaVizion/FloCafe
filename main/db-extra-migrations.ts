@@ -670,38 +670,22 @@ export function migration150To163(getDb: () => Database.Database): Entry[] {
   ];
 }
 
-/** Migration 164: isolated Bitwi sync state/watermark/UUID tables. */
-export function bitwiSync(db: Database.Database): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS bitwi_sync_state (
-      stream TEXT PRIMARY KEY,
-      watermark TEXT,
-      updated_at TEXT,
-      last_success_at TEXT,
-      last_error TEXT
-    );
-    CREATE TABLE IF NOT EXISTS bitwi_sync_uuids (
-      kind TEXT NOT NULL,
-      local_id TEXT NOT NULL,
-      uuid TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      PRIMARY KEY (kind, local_id)
-    );
-    CREATE TABLE IF NOT EXISTS bitwi_sync_log (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      created_at TEXT NOT NULL,
-      stream TEXT NOT NULL,
-      status TEXT NOT NULL,
-      message TEXT,
-      payload_json TEXT
-    );
-  `);
-}
-
-export function migration164(getDb: () => Database.Database): Entry[] {
-  return [{ version: 164, name: 'add_bitwi_sync_tables', up: () => bitwiSync(getDb()) }];
+/** Migration 164: station routing mode and per-item picks. Existing stations keep deriving their mode. */
+export function kitchenStationRouting(db: Database.Database): void {
+  const existing = new Set(
+    (db.prepare('PRAGMA table_info(kitchen_stations)').all() as { name: string }[]).map(
+      (c) => c.name,
+    ),
+  );
+  if (!existing.has('routing_mode'))
+    db.exec('ALTER TABLE kitchen_stations ADD COLUMN routing_mode TEXT');
+  if (!existing.has('product_ids'))
+    db.exec('ALTER TABLE kitchen_stations ADD COLUMN product_ids TEXT');
 }
 
 export function migration150To164(getDb: () => Database.Database): Entry[] {
-  return [...migration150To163(getDb), ...migration164(getDb)];
+  return [
+    ...migration150To163(getDb),
+    { version: 164, name: 'add_kitchen_station_routing', up: () => kitchenStationRouting(getDb()) },
+  ];
 }

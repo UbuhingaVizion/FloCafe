@@ -5,6 +5,7 @@ import { subscribeDomainEvents } from '../domain-events';
 import { isOfflineMode } from '../offline-mode';
 import { buildStockBatch, buildZBatch, type SyncItemRef } from './adapters';
 import { allowHttpInDev, readBitwiConfig } from './config';
+import { closeBitwiDatabase } from './db';
 import {
   clearPendingBatchId,
   clearQuarantineBackoff,
@@ -348,4 +349,5 @@ export function stopBitwiSync(): void {
   debounce = null;
   if (unsubscribe) unsubscribe();
   unsubscribe = null;
+  closeBitwiDatabase();
 }

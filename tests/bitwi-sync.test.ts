@@ -46,10 +46,17 @@ const {
   closeDatabase,
   now,
 } = require('./helpers/test-setup');
-const { upsertSettings } = require('../main/db');
+const { getCurrentSchemaVersion, upsertSettings } = require('../main/db');
 const { buildZBatch, buildStockBatch } = require('../main/services/bitwi/adapters');
 const { saveBitwiConfig, readBitwiConfig } = require('../main/services/bitwi/config');
-const { getAuthHaltedReason, getWatermark, setWatermark } = require('../main/services/bitwi/state');
+const { closeBitwiDatabase, getBitwiDbPath } = require('../main/services/bitwi/db');
+const {
+  getAuthHaltedReason,
+  getOrCreateSyncUuid,
+  getRecentSyncLogs,
+  getWatermark,
+  setWatermark,
+} = require('../main/services/bitwi/state');
 const { syncNow } = require('../main/services/bitwi/worker');
 
 function seedBaseFixture(db: any) {
@@ -471,11 +478,11 @@ async function run() {
       'stock retry reuses persisted batch_id',
     );
 
-    const latestStockLog = db
-      .prepare("SELECT status FROM bitwi_sync_log WHERE stream = 'stock' ORDER BY id DESC LIMIT 1")
-      .get() as { status: string };
+    const latestStockLog = getRecentSyncLogs(20).find(
+      (entry: { stream: string; status: string }) => entry.stream === 'stock',
+    );
     assertEqualOrThrow(
-      latestStockLog.status,
+      latestStockLog?.status,
       'quarantined',
       '422 logged as quarantined, not success',
     );
@@ -547,11 +554,74 @@ async function run() {
     setWatermark('z', String(closure3Id));
     assertEqualOrThrow(getWatermark('z'), String(closure3Id), 'watermark getter/setter roundtrip');
 
+    // Sidecar isolation: bitwi-sync.db lives next to flo.db, and flo.db has no Bitwi tables
+    assertOrThrow(
+      fs.existsSync(getBitwiDbPath()),
+      'bitwi-sync.db sidecar file is created next to flo.db',
+    );
+    const floBitwiTables = db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'bitwi_sync_%'")
+      .all() as { name: string }[];
+    assertEqualOrThrow(
+      floBitwiTables.length,
+      0,
+      'flo.db contains no bitwi_sync_* tables (stays upstream-clean)',
+    );
+    assertEqualOrThrow(
+      getCurrentSchemaVersion(),
+      164,
+      'flo.db schema version matches upstream v164',
+    );
+
+    // One-time legacy copy from flo.db into a fresh bitwi-sync.db
+    closeBitwiDatabase();
+    for (const suffix of ['', '-wal', '-shm']) {
+      fs.rmSync(`${getBitwiDbPath()}${suffix}`, { force: true });
+    }
+    db.exec(`
+      CREATE TABLE bitwi_sync_state (
+        stream TEXT PRIMARY KEY, watermark TEXT, updated_at TEXT, last_success_at TEXT, last_error TEXT
+      );
+      CREATE TABLE bitwi_sync_uuids (
+        kind TEXT NOT NULL, local_id TEXT NOT NULL, uuid TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY (kind, local_id)
+      );
+      CREATE TABLE bitwi_sync_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, stream TEXT NOT NULL,
+        status TEXT NOT NULL, message TEXT, payload_json TEXT
+      );
+    `);
+    db.prepare(
+      `INSERT INTO bitwi_sync_state (stream, watermark, updated_at, last_success_at, last_error)
+       VALUES ('z', '42', ?, ?, '')`,
+    ).run(now(), now());
+    db.prepare(
+      `INSERT INTO bitwi_sync_uuids (kind, local_id, uuid, created_at)
+       VALUES ('closure', '42', 'legacy-uuid-42', ?)`,
+    ).run(now());
+    db.prepare(
+      `INSERT INTO bitwi_sync_log (created_at, stream, status, message, payload_json)
+       VALUES (?, 'z', 'success', 'legacy entry', NULL)`,
+    ).run(now());
+
+    assertEqualOrThrow(getWatermark('z'), '42', 'legacy watermark copied into bitwi-sync.db');
+    assertEqualOrThrow(
+      getOrCreateSyncUuid('closure', 42),
+      'legacy-uuid-42',
+      'legacy sync UUID copied into bitwi-sync.db',
+    );
+    assertEqualOrThrow(
+      getRecentSyncLogs(5)[0]?.message,
+      'legacy entry',
+      'legacy sync log copied into bitwi-sync.db',
+    );
+
     const { passed, failed, total } = getResults();
     console.log(`\nBitwi sync tests: ${passed}/${total} passed, ${failed} failed`);
     if (failed > 0) process.exit(1);
   } finally {
     if (mockServer) await mockServer.close();
+    closeBitwiDatabase();
     closeDatabase();
     fs.rmSync(testDir, { recursive: true, force: true });
   }
